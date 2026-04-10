@@ -1,0 +1,244 @@
+import sqlite3
+
+conexion = sqlite3.connect("veterinaria.db")
+conexion.execute("PRAGMA foreign_keys = ON")
+
+# ──────────────────────────────────────────
+#  CREAR TABLAS
+# ──────────────────────────────────────────
+def crear_tablas():
+    cursor = conexion.cursor()
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS especie (
+            id_especie INTEGER PRIMARY KEY AUTOINCREMENT,
+            especie    TEXT NOT NULL
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS dueno (
+            id_dueno  INTEGER PRIMARY KEY,
+            nombre    TEXT NOT NULL,
+            telefono  TEXT,
+            direccion TEXT,
+            gmail     TEXT
+        )
+    """)
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS mascota (
+            id_mascota     INTEGER PRIMARY KEY AUTOINCREMENT,
+            nombre_mascota TEXT NOT NULL,
+            id_especie     INTEGER,
+            raza           TEXT,
+            edad           INTEGER,
+            sexo           TEXT,
+            peso           TEXT,
+            id_dueno       INTEGER,
+            FOREIGN KEY (id_especie) REFERENCES especie(id_especie),
+            FOREIGN KEY (id_dueno)   REFERENCES dueno(id_dueno)
+        )
+    """)
+    cursor.execute("SELECT COUNT(*) FROM especie")
+    if cursor.fetchone()[0] == 0:
+        cursor.executemany(
+            "INSERT INTO especie (especie) VALUES (?)",
+            [("perro",), ("gato",), ("ave",), ("conejo",)]
+        )
+    conexion.commit()
+    cursor.close()
+
+# ──────────────────────────────────────────
+#  FUNCIONES DUENO
+# ──────────────────────────────────────────
+def registrar_dueno():
+    cursor = conexion.cursor()
+    print("\n-- Registrar Dueno --")
+    id_dueno  = int(input("Cedula del dueno  : "))
+    nombre    = input("Nombre            : ")
+    telefono  = input("Telefono          : ")
+    direccion = input("Direccion         : ")
+    gmail     = input("Gmail             : ")
+    try:
+        cursor.execute(
+            "INSERT INTO dueno (id_dueno, nombre, telefono, direccion, gmail) VALUES (?,?,?,?,?)",
+            (id_dueno, nombre, telefono, direccion, gmail)
+        )
+        conexion.commit()
+        print("Dueno registrado correctamente.")
+    except sqlite3.IntegrityError:
+        print("Ya existe un dueno con esa cedula.")
+    cursor.close()
+
+
+def ver_duenos():
+    cursor = conexion.cursor()
+    print("\n-- Lista de Duenos --")
+    cursor.execute("SELECT id_dueno, nombre, telefono, gmail FROM dueno")
+    filas = cursor.fetchall()
+    if not filas:
+        print("No hay duenos registrados.")
+        cursor.close()
+        return
+    print(f"{'Cedula':<15} {'Nombre':<20} {'Telefono':<15} {'Gmail'}")
+    print("-" * 70)
+    for f in filas:
+        print(f"{f[0]:<15} {f[1]:<20} {f[2]:<15} {f[3]}")
+    cursor.close()
+
+# ──────────────────────────────────────────
+#  FUNCIONES MASCOTA
+# ──────────────────────────────────────────
+def mostrar_especies():
+    cursor = conexion.cursor()
+    cursor.execute("SELECT id_especie, especie FROM especie")
+    for row in cursor.fetchall():
+        print(f"  {row[0]}. {row[1]}")
+    cursor.close()
+
+
+def registrar_mascota():
+    cursor = conexion.cursor()
+    print("\n-- Registrar Mascota --")
+    nombre = input("Nombre de la mascota : ")
+    print("Especies disponibles:")
+    mostrar_especies()
+    id_especie = int(input("ID de la especie     : "))
+    raza     = input("Raza                 : ")
+    edad     = int(input("Edad (anos)          : "))
+    sexo     = input("Sexo (macho/hembra)  : ")
+    peso     = input("Peso (ej. 5kg)       : ")
+    id_dueno = int(input("Cedula del dueno     : "))
+
+    cursor.execute("SELECT id_dueno FROM dueno WHERE id_dueno = ?", (id_dueno,))
+    if not cursor.fetchone():
+        print("El dueno no existe. Registrelo primero.")
+        cursor.close()
+        return
+
+    cursor.execute(
+        "INSERT INTO mascota (nombre_mascota, id_especie, raza, edad, sexo, peso, id_dueno) VALUES (?,?,?,?,?,?,?)",
+        (nombre, id_especie, raza, edad, sexo, peso, id_dueno)
+    )
+    conexion.commit()
+    print("Mascota registrada correctamente.")
+    cursor.close()
+
+
+def ver_mascotas_de_dueno():
+    cursor = conexion.cursor()
+    print("\n-- Mascotas por Dueno --")
+    id_dueno = int(input("Cedula del dueno: "))
+
+    cursor.execute("SELECT nombre FROM dueno WHERE id_dueno = ?", (id_dueno,))
+    dueno = cursor.fetchone()
+    if not dueno:
+        print("Dueno no encontrado.")
+        cursor.close()
+        return
+
+    print(f"\nMascotas de {dueno[0]}:")
+    cursor.execute("""
+        SELECT m.id_mascota, m.nombre_mascota, e.especie, m.raza, m.edad, m.sexo, m.peso
+        FROM mascota m
+        JOIN especie e ON m.id_especie = e.id_especie
+        WHERE m.id_dueno = ?
+    """, (id_dueno,))
+    mascotas = cursor.fetchall()
+
+    if not mascotas:
+        print("Este dueno no tiene mascotas registradas.")
+        cursor.close()
+        return
+
+    print(f"{'ID':<6} {'Nombre':<15} {'Especie':<10} {'Raza':<15} {'Edad':<6} {'Sexo':<10} {'Peso'}")
+    print("-" * 75)
+    for m in mascotas:
+        print(f"{m[0]:<6} {m[1]:<15} {m[2]:<10} {m[3]:<15} {m[4]:<6} {m[5]:<10} {m[6]}")
+    cursor.close()
+
+
+def buscar_mascota_por_id():
+    cursor = conexion.cursor()
+    print("\n-- Buscar Mascota --")
+    id_mascota = int(input("ID de la mascota: "))
+
+    cursor.execute("""
+        SELECT m.id_mascota, m.nombre_mascota, e.especie, m.raza, m.edad, m.sexo, m.peso,
+               d.nombre, d.telefono
+        FROM mascota m
+        JOIN especie e ON m.id_especie = e.id_especie
+        JOIN dueno   d ON m.id_dueno   = d.id_dueno
+        WHERE m.id_mascota = ?
+    """, (id_mascota,))
+    r = cursor.fetchone()
+
+    if not r:
+        print("Mascota no encontrada.")
+        cursor.close()
+        return
+
+    print(f"""
+  ID        : {r[0]}
+  Nombre    : {r[1]}
+  Especie   : {r[2]}
+  Raza      : {r[3]}
+  Edad      : {r[4]} anos
+  Sexo      : {r[5]}
+  Peso      : {r[6]}
+  Dueno     : {r[7]}
+  Telefono  : {r[8]}
+    """)
+    cursor.close()
+
+
+def eliminar_mascota():
+    cursor = conexion.cursor()
+    print("\n-- Eliminar Mascota --")
+    id_mascota = int(input("ID de la mascota a eliminar: "))
+
+    cursor.execute("SELECT nombre_mascota FROM mascota WHERE id_mascota = ?", (id_mascota,))
+    mascota = cursor.fetchone()
+    if not mascota:
+        print("Mascota no encontrada.")
+        cursor.close()
+        return
+
+    confirmar = input(f"Seguro que desea eliminar a '{mascota[0]}'? (s/n): ")
+    if confirmar.lower() == "s":
+        cursor.execute("DELETE FROM mascota WHERE id_mascota = ?", (id_mascota,))
+        conexion.commit()
+        print("Mascota eliminada.")
+    else:
+        print("Operacion cancelada.")
+    cursor.close()
+def menu():
+    crear_tablas()
+    while True:
+        print("""
+              VETERINARIA
+              1. Registrar dueno
+              2. Registrar mascota
+              3. Ver todos los duenos
+              4. Mascotas de un dueno
+              5. Buscar mascota por ID
+              6. Eliminar mascota
+              7. Salir
+        """)
+
+        opcion = input("Seleccione una opcion: ").strip()
+
+        if   opcion == "1": registrar_dueno()
+        elif opcion == "2": registrar_mascota()
+        elif opcion == "3": ver_duenos()
+        elif opcion == "4": ver_mascotas_de_dueno()
+        elif opcion == "5": buscar_mascota_por_id()
+        elif opcion == "6": eliminar_mascota()
+        elif opcion == "7":
+            print("Hasta luego!")
+            break
+        else:
+            print("Opcion invalida, intente de nuevo.")
+
+    conexion.close()
+
+
+menu()
